@@ -2,25 +2,26 @@
 #include <fstream>
 #include <vector>
 #include <string>
-#include <cmath>
+#include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <unordered_map>
 #include <iomanip> // setw in visualizeCollisions
 
 using namespace std;
 
-int HashCodePrimary(const string &str) {
-    int h = 0;
+uint32_t HashCodePrimary(const string &str) {
+    uint32_t h = 0;
     for (char ch : str) {
-        h = h * 31 + ch;
+        h = h * 31u + static_cast<unsigned char>(ch);
     }
     return h;
 }
 
-int HashCodeSecondary(const string &str) {
-    int h = 5381;
+uint32_t HashCodeSecondary(const string &str) {
+    uint32_t h = 5381u;
     for (char ch : str) {
-        h = ((h << 5) + h) + ch; // hash * 33 + ch
+        h = ((h << 5) + h) + static_cast<unsigned char>(ch); // hash * 33 + ch
     }
     return h;
 }
@@ -37,16 +38,18 @@ class LinkedList {
 public:
     vector<unique_ptr<Node>> nodes;
 
-    Node* findOrInsert(const string& word, int& steps) {
+    Node* findOrInsert(const string& word, int& steps, bool& inserted) {
         for (auto& node : nodes) {
             steps++;
             if (node->word == word) {
                 node->occurrences++;
                 node->totalSteps += steps;
+                inserted = false;
                 return node.get();
             }
         }
         nodes.emplace_back(make_unique<Node>(word, steps + 1));
+        inserted = true;
         return nodes.back().get();
     }
 
@@ -63,58 +66,69 @@ class HashTable {
 private:
     vector<LinkedList> table;
     vector<int> collisionCounts;
-    int tableSize;
-    int collisionThreshold;
+    size_t tableSize;
+    size_t numElements;
+    double maxLoadFactor;
     bool useSecondaryHash;
-    
-public:
-    HashTable(int size, int threshold)
-        : table(size), collisionCounts(size, 0), tableSize(size), collisionThreshold(threshold), useSecondaryHash(false) {}
 
-    int getHashIndex(const string& word) {
-        int hashValue = useSecondaryHash ? HashCodeSecondary(word) : HashCodePrimary(word);
-        return abs(hashValue) % tableSize;
+public:
+    explicit HashTable(size_t size, double loadFactorThreshold = 0.75, bool secondaryHash = false)
+        : table(size > 0 ? size : 1),
+          collisionCounts(size > 0 ? size : 1, 0),
+          tableSize(size > 0 ? size : 1),
+          numElements(0),
+          maxLoadFactor(loadFactorThreshold),
+          useSecondaryHash(secondaryHash) {}
+
+    size_t getHashIndex(const string& word) const {
+        uint32_t hashValue = useSecondaryHash ? HashCodeSecondary(word) : HashCodePrimary(word);
+        return static_cast<size_t>(hashValue) % tableSize;
     }
 
+    size_t bucketCount() const { return tableSize; }
+    size_t size() const { return numElements; }
+
     void insert(const string& word) {
-        int index = getHashIndex(word);
+        size_t index = getHashIndex(word);
+        bool hadExistingNodes = !table[index].nodes.empty();
         int steps = 0;
-        
-        if (!table[index].nodes.empty()) {
-            collisionCounts[index]++;
-            if (collisionCounts[index] > collisionThreshold) {
-                cout << "Switching to secondary hash function due to high collisions at bucket " << index << "\n";
+        bool inserted = false;
+
+        table[index].findOrInsert(word, steps, inserted);
+        if (inserted) {
+            numElements++;
+            if (hadExistingNodes) {
+                collisionCounts[index]++;
+            }
+            if (static_cast<double>(numElements) / static_cast<double>(tableSize) > maxLoadFactor) {
                 rehash();
-                index = getHashIndex(word);  // recalculate index after rehash
             }
         }
-        
-        table[index].findOrInsert(word, steps);
     }
 
     void rehash() {
-        useSecondaryHash = !useSecondaryHash;
-        vector<LinkedList> newTable(tableSize);
-        vector<int> newCollisionCounts(tableSize, 0);
+        size_t newSize = tableSize * 2;
+        tableSize = newSize;
+        vector<LinkedList> newTable(newSize);
+        vector<int> newCollisionCounts(newSize, 0);
 
         for (auto& list : table) {
-            for (const auto& node : list.nodes) {
-                int index = getHashIndex(node->word);
+            for (auto& node : list.nodes) {
+                size_t index = getHashIndex(node->word);
                 if (!newTable[index].nodes.empty()) {
                     newCollisionCounts[index]++;
                 }
-                int steps = 0;
-                newTable[index].findOrInsert(node->word, steps);
+                newTable[index].nodes.push_back(move(node));
             }
         }
-        
+
         table = move(newTable);
         collisionCounts = move(newCollisionCounts);
     }
 
     void visualizeCollisions() const {
         cout << "\nCollision Distribution Across Buckets:\n";
-        for (int i = 0; i < tableSize; ++i) {
+        for (size_t i = 0; i < tableSize; ++i) {
             cout << "Bucket " << setw(4) << i << ": " << setw(2) << collisionCounts[i] << " collisions\n";
         }
     }
@@ -136,7 +150,7 @@ private:
 public:
     void processFile() {
         for (int size : tableSizes) {
-            HashTable hashTable(size, 5); // collision threshold
+            HashTable hashTable(static_cast<size_t>(size));
             ifstream file(filename);
 
             if (!file.is_open()) {
@@ -152,7 +166,7 @@ public:
             vector<vector<Node>> wordStatsBySlot = hashTable.collectAllWords();
 
             writeCSV(size, wordStatsBySlot);
-            cout << "Hash table of size " << size << " processed and saved to CSV.\n";
+            cout << "Hash table of size " << size << " (final buckets: " << hashTable.bucketCount() << ") processed and saved to CSV.\n";
 
             hashTable.visualizeCollisions();
         }
