@@ -2,16 +2,17 @@
 #include <fstream>
 #include <vector>
 #include <string>
-#include <cmath>
+#include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <unordered_map>
 
 using namespace std;
 
-int HashCode(const string &str) {
-    int h = 0;
+uint32_t HashCode(const string &str) {
+    uint32_t h = 0;
     for (char ch : str) {
-        h = h * 31 + ch;
+        h = h * 31u + static_cast<unsigned char>(ch);
     }
     return h;
 }
@@ -54,13 +55,13 @@ public:
 class HashTable {
 private:
     vector<LinkedList> table;
-    int tableSize;
+    size_t tableSize;
 
 public:
-    HashTable(int size) : table(size), tableSize(size) {}
+    HashTable(size_t size) : table(size > 0 ? size : 1), tableSize(size > 0 ? size : 1) {}
 
     void insert(const string& word) {
-        int index = abs(HashCode(word) % tableSize);
+        size_t index = static_cast<size_t>(HashCode(word)) % tableSize;
         int steps = 0;
         table[index].findOrInsert(word, steps);
     }
