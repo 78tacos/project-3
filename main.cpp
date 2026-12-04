@@ -104,18 +104,47 @@ public:
         }
     }
 
+    static string escapeCSVField(const string& field) {
+        if (field.find_first_of(",\"\r\n") == string::npos) {
+            return field;
+        }
+        string escaped;
+        escaped.reserve(field.size() + 2);
+        escaped.push_back('"');
+        for (char ch : field) {
+            if (ch == '"') {
+                escaped.push_back('"');
+            }
+            escaped.push_back(ch);
+        }
+        escaped.push_back('"');
+        return escaped;
+    }
+
     void writeCSV(int tableSize, const vector<vector<Node>>& wordStatsBySlot) {
         string csvFilename = "WordStats_TableSize_" + to_string(tableSize) + ".csv";
         ofstream outFile(csvFilename);
+        if (!outFile.is_open()) {
+            throw runtime_error("Error: Could not open output CSV file " + csvFilename);
+        }
+
         outFile << "Word,Occurrences,Steps\n";
 
         for (const auto& slot : wordStatsBySlot) {
             for (const auto& node : slot) {
-                outFile << node.word << "," << node.occurrences << "," << node.totalSteps << "\n";
+                outFile << escapeCSVField(node.word) << "," << node.occurrences << "," << node.totalSteps << "\n";
             }
         }
 
+        outFile.flush();
+        if (!outFile.good()) {
+            throw runtime_error("Error: Failed while writing output CSV file " + csvFilename);
+        }
+
         outFile.close();
+        if (outFile.fail()) {
+            throw runtime_error("Error: Failed to close output CSV file " + csvFilename);
+        }
     }
 };
 
